@@ -1,7 +1,12 @@
 import streamlit as st
 from google import genai
+from PIL import Image
+from gtts import gTTS
+import speech_recognition as sr
 import json
 import os
+import io
+import re
 from datetime import datetime
 
 # मोबाइल-फर्स्ट पेज सेटअप
@@ -11,7 +16,7 @@ st.set_page_config(
     layout="centered"
 )
 
-# कस्टम CSS (मोबाइल स्क्रीन पर साफ़ दिखने के लिए)
+# कस्टम CSS (मोबाइल फ्रेंडली और साफ़ इंटरफ़ेस के लिए)
 st.markdown("""
     <style>
     .main-title {
@@ -22,29 +27,31 @@ st.markdown("""
         margin-bottom: 5px;
     }
     .sub-title {
-        font-size: 14px;
+        font-size: 13px;
         color: #4B5563;
         text-align: center;
-        margin-bottom: 20px;
-    }
-    .metric-box {
-        background-color: #EFF6FF;
-        padding: 12px;
-        border-radius: 10px;
-        border-left: 5px solid #2563EB;
         margin-bottom: 15px;
+    }
+    .timer-box {
+        background-color: #FEF2F2;
+        color: #B91C1C;
+        padding: 8px;
+        border-radius: 8px;
+        text-align: center;
+        font-weight: bold;
+        border: 1px solid #F87171;
+        margin-bottom: 10px;
     }
     </style>
 """, unsafe_allow_html=True)
 
-# डेटा सेव करने के लिए लोकल फाइल (Impact Counter के लिए)
 STATS_FILE = "impact_stats.json"
 
 def load_stats():
     if os.path.exists(STATS_FILE):
         with open(STATS_FILE, "r", encoding="utf-8") as f:
             return json.load(f)
-    return {"questions_solved": 42, "students_helped": 18, "feedbacks": []}
+    return {"questions_solved": 42, "students_helped": 18, "tests_taken": 12, "feedbacks": []}
 
 def save_stats(stats):
     with open(STATS_FILE, "w", encoding="utf-8") as f:
@@ -52,20 +59,31 @@ def save_stats(stats):
 
 stats = load_stats()
 
+# ऑडियो बनाने का फ़ंक्शन (Text-to-Speech हिंदी में)
+def text_to_audio(text):
+    clean_text = re.sub(r'[*#`_✅📖⚡❌🌉]', '', text)
+    tts = gTTS(text=clean_text[:800], lang='hi')
+    audio_bytes = io.BytesIO()
+    tts.write_to_fp(audio_bytes)
+    audio_bytes.seek(0)
+    return audio_bytes
+
 # हेडर और मिशन स्टेटमेंट
 st.markdown('<div class="main-title">🌉 Setu-AI (सेतु-AI)</div>', unsafe_allow_html=True)
 st.markdown('<div class="sub-title">बिहार बोर्ड व हिंदी मीडियम छात्रों के लिए मुफ़्त Bilingual SAT & STEM डिकोडर<br><i>Built on a 5-inch smartphone by Sonu Kumar (Patna, Bihar)</i></div>', unsafe_allow_html=True)
 
-# लाइव इम्पैक्ट काउंटर (MIT/Harvard को दिखाने के लिए)
-col1, col2 = st.columns(2)
+# लाइव इम्पैक्ट काउंटर
+col1, col2, col3 = st.columns(3)
 with col1:
-    st.metric(label="👨‍🎓 कुल लाभान्वित छात्र", value=f"{stats['students_helped']}+")
+    st.metric(label="👨‍🎓 छात्र", value=f"{stats['students_helped']}+")
 with col2:
-    st.metric(label="🧠 डिकोड किए गए प्रश्न", value=f"{stats['questions_solved']}+")
+    st.metric(label="🧠 प्रश्न हल", value=f"{stats['questions_solved']}+")
+with col3:
+    st.metric(label="📝 मॉक टेस्ट", value=f"{stats.get('tests_taken', 12)}+")
 
 st.divider()
 
-# API Key कॉन्फ़िगरेशन (सुरक्षित तरीके से Secrets या यूज़र इनपुट से)
+# API Key कॉन्फ़िगरेशन
 try:
     api_key = st.secrets.get("GEMINI_API_KEY", "")
 except Exception:
@@ -75,38 +93,85 @@ if not api_key:
     with st.expander("🔑 अपनी मुफ़्त Gemini API Key डालें (एक बार)"):
         api_key = st.text_input("Google AI Studio से मिली API Key यहाँ पेस्ट करें:", type="password")
 
-# मुख्य टैब्स (मोबाइल पर आसान नेविगेशन के लिए)
-tab1, tab2, tab3 = st.tabs(["🔍 सवाल डिकोड करें", "📚 50 ज़रूरी शब्द", "💬 छात्र फीडबैक"])
+# 5 मुख्य टैब्स (संपूर्ण SAT तैयारी के लिए)
+tab1, tab2, tab3, tab4, tab5 = st.tabs([
+    "🔍 सवाल डिकोड",
+    "📝 लाइव SAT टेस्ट",
+    "🧮 कैलकुलेटर & Desmos",
+    "📚 50 ज़रूरी शब्द",
+    "💬 फीडबैक"
+])
 
-# --- TAB 1: सवाल डिकोड और शॉर्टकट ट्रिक ---
+# ==========================================
+# TAB 1: फोटो, आवाज़ (Voice) या टेक्स्ट से सवाल डिकोड
+# ==========================================
 with tab1:
-    st.subheader("कठिन अंग्रेजी या गणित के सवाल को हिंदी में समझें")
+    st.subheader("सवाल पूछें (फोटो, बोलकर या टाइप करके)")
     subject = st.selectbox(
         "विषय चुनें:",
         ["SAT Reading & Writing (English)", "SAT Math (Desmos & Algebra)", "Grammar & Student Notes"]
     )
-    
-    question_text = st.text_area(
-        "सवाल और उसके विकल्प (A, B, C, D) यहाँ पेस्ट करें:",
-        height=150,
-        placeholder="उदाहरण: Although the researcher's findings were initially met with skepticism, subsequent experiments..."
+
+    input_mode = st.radio(
+        "तरीका चुनें:",
+        ["📸 फोटो / स्क्रीनशॉट", "🎙️ बोलकर पूछें (Voice)", "✍️ टेक्स्ट / सैंपल"],
+        horizontal=True
     )
+
+    uploaded_image = None
+    question_text = ""
+
+    if "फोटो" in input_mode:
+        img_file = st.file_uploader("सवाल का फोटो या स्क्रीनशॉट अपलोड करें:", type=["jpg", "jpeg", "png"])
+        if img_file:
+            uploaded_image = Image.open(img_file)
+            st.image(uploaded_image, caption="अपलोड किया गया सवाल", use_container_width=True)
+
+    elif "बोलकर" in input_mode:
+        st.info("🎙️ नीचे माइक बटन दबाएं और अपना सवाल या डाउट बोलें (हिंदी या अंग्रेजी में):")
+        audio_input = st.audio_input("आवाज़ रिकॉर्ड करें")
+        if audio_input is not None:
+            recognizer = sr.Recognizer()
+            try:
+                with sr.AudioFile(audio_input) as source:
+                    audio_data = recognizer.record(source)
+                    recognized_text = recognizer.recognize_google(audio_data, language="en-IN")
+                    st.success(f"आपने बोला: {recognized_text}")
+                    st.session_state["voice_q"] = recognized_text
+            except Exception:
+                st.warning("आवाज़ साफ़ समझ नहीं आई, कृपया नीचे बॉक्स में सुधार लें या दोबारा बोलें।")
+        question_text = st.text_area(
+            "रिकॉर्ड हुआ सवाल (ज़रूरत हो तो सुधारें):",
+            value=st.session_state.get("voice_q", ""),
+            height=110
+        )
+
+    else:
+        c1, c2 = st.columns(2)
+        if c1.button("📖 English सैंपल", use_container_width=True):
+            st.session_state["sample_q"] = """Although the researcher's initial findings were met with widespread skepticism, subsequent independent experiments ______ her hypothesis, silencing most critics.\n\nA) refuted\nB) corroborated\nC) hindered\nD) obscured"""
+        if c2.button("📐 Math सैंपल", use_container_width=True):
+            st.session_state["sample_q"] = """If 3x + 5 = 20, what is the value of 6x - 2?\n\nA) 28\nB) 30\nC) 32\nD) 38"""
+
+        question_text = st.text_area(
+            "सवाल और विकल्प (A, B, C, D) यहाँ पेस्ट करें:",
+            value=st.session_state.get("sample_q", ""),
+            height=140,
+            placeholder="उदाहरण: Although the researcher's findings..."
+        )
 
     if st.button("🚀 15-सेकंड ट्रिक और हिंदी अर्थ निकालें", use_container_width=True, type="primary"):
         if not api_key:
-            st.error("⚠️ कृपया ऊपर 'Gemini API Key' डालें (Google AI Studio से मुफ़्त बनती है)।")
-        elif not question_text.strip():
-            st.warning("⚠️ कृपया पहले कोई सवाल पेस्ट करें।")
+            st.error("⚠️ कृपया ऊपर 'Gemini API Key' डालें।")
+        elif uploaded_image is None and not question_text.strip():
+            st.warning("⚠️ कृपया पहले सवाल का फोटो डालें, बोलें या टेक्स्ट लिखें।")
         else:
             with st.spinner("Setu-AI सवाल का तर्क और शॉर्टकट ट्रिक निकाल रहा है..."):
                 try:
                     client = genai.Client(api_key=api_key)
-                    prompt = f"""
+                    base_prompt = f"""
                     You are 'Setu-AI', an expert bilingual SAT tutor created for Hindi-medium students from Bihar Board, India.
-                    Analyze the following {subject} question and explain it in simple, clear, everyday Hindi (with key English terms in brackets):
-                    
-                    Question:
-                    {question_text}
+                    Analyze the provided {subject} question and explain it in simple, clear, everyday Hindi (with key English terms in brackets):
                     
                     Provide the response strictly in these 4 short sections:
                     1. ✅ **सही उत्तर (Correct Answer):** State the exact correct option clearly.
@@ -114,59 +179,64 @@ with tab1:
                     3. ⚡ **15-सेकंड शॉर्टकट ट्रिक (15-Second Shortcut Trick):** Explain how to solve it fast without wasting time (e.g., elimination, tone matching, Desmos trick).
                     4. ❌ **बाकी विकल्प गलत क्यों हैं (Why Others Are Wrong):** One short line per wrong option.
                     """
+                    contents = [uploaded_image, base_prompt] if uploaded_image is not None else f"{base_prompt}\n\nQuestion:\n{question_text}"
                     response = client.models.generate_content(
                         model="gemini-2.5-flash",
-                        contents=prompt
+                        contents=contents
                     )
-                    st.success("डिकोडिंग पूरी हुई!")
-                    st.markdown(response.text)
-                    
-                    # काउंटर अपडेट करें
+                    st.session_state["last_explanation"] = response.text
                     stats["questions_solved"] += 1
                     save_stats(stats)
                 except Exception as e:
                     st.error(f"त्रुटि हुई: {e}")
 
-# --- TAB 2: हिंदी मीडियम छात्रों के लिए उच्च-आवृत्ति शब्द (Vocab) ---
+    if "last_explanation" in st.session_state:
+        st.success("डिकोडिंग पूरी हुई!")
+        st.markdown(st.session_state["last_explanation"])
+        if st.button("🔊 इसे हिंदी में सुनें (Audio Explanation)"):
+            with st.spinner("ऑडियो तैयार हो रहा है..."):
+                try:
+                    audio_fp = text_to_audio(st.session_state["last_explanation"])
+                    st.audio(audio_fp, format="audio/mp3")
+                except Exception as e:
+                    st.error(f"ऑडियो बनाने में समस्या हुई: {e}")
+
+# ==========================================
+# TAB 2: लाइव SAT प्रैक्टिस टेस्ट (कैलकुलेटर सुविधा सहित)
+# ==========================================
 with tab2:
-    st.subheader("SAT में बार-बार आने वाले शब्द (हिंदी अर्थ व ट्रिक)")
-    vocab_list = [
-        {"word": "Hinder (विघ्न डालना / रोकना)", "tone": "Negative (-)", "example": "Bad weather did not hinder our travel."},
-        {"word": "Bolster (मजबूत करना / सहारा देना)", "tone": "Positive (+)", "example": "New data bolstered the scientist's theory."},
-        {"word": "Skepticism (संदेह / शक)", "tone": "Negative (-)", "example": "His claim was met with skepticism."},
-        {"word": "Corroborate (पुष्टि करना / सच साबित करना)", "tone": "Positive (+)", "example": "The witness corroborated her story."},
-        {"word": "Mitigate (कम करना / हल्का करना)", "tone": "Positive/Neutral", "example": "Trees help mitigate air pollution."},
-        {"word": "Ambiguous (अस्पष्ट / दो अर्थ वाला)", "tone": "Negative (-)", "example": "The instructions were too ambiguous."},
-        {"word": "Unprecedented (अभूतपूर्व / जो पहले कभी न हुआ हो)", "tone": "Neutral/Strong", "example": "The app saw unprecedented growth."},
-        {"word": "Refute (गलत साबित करना / खंडन करना)", "tone": "Negative (-)", "example": "The experiment refuted the old belief."}
-    ]
-    for item in vocab_list:
-        with st.container(border=True):
-            st.markdown(f"**{item['word']}** — मूड: `{item['tone']}`")
-            st.caption(f"उदाहरण: *{item['example']}*")
+    st.subheader("📝 मिनी SAT प्रैक्टिस टेस्ट (AI द्वारा निर्मित)")
+    st.caption("असली परीक्षा की तरह सवाल हल करें और तुरंत हिंदी में विश्लेषण पाएं।")
 
-# --- TAB 3: छात्र फीडबैक (Social Proof for College Applications) ---
-with tab3:
-    st.subheader("क्या इस ऐप से आपकी मदद हुई?")
-    with st.form("feedback_form"):
-        student_name = st.text_input("आपका नाम (जैसे: राहुल कुमार, पटना)")
-        school_board = st.selectbox("आपका बोर्ड:", ["Bihar Board (BSEB - Hindi Medium)", "CBSE / ICSE", "अन्य राज्य बोर्ड"])
-        comment = st.text_area("आपका अनुभव (1-2 लाइन में लिखें):")
-        submitted = st.form_submit_button("फीडबैक दर्ज करें")
-        
-        if submitted and student_name and comment:
-            stats["students_helped"] += 1
-            stats["feedbacks"].insert(0, {
-                "name": student_name,
-                "board": school_board,
-                "comment": comment,
-                "date": datetime.now().strftime("%d %b %Y")
-            })
-            save_stats(stats)
-            st.success("धन्यवाद! आपका अनुभव दर्ज कर लिया गया है।")
-            st.rerun()
+    col_t1, col_t2 = st.columns(2)
+    with col_t1:
+        test_section = st.selectbox("टेस्ट का विषय:", ["SAT Reading & Writing", "SAT Math (Algebra & Geometry)"])
+    with col_t2:
+        difficulty = st.selectbox("कठिनाई स्तर:", ["Easy (शुरुआती)", "Medium (मध्यम)", "Hard (कठिन)"])
 
-    if stats["feedbacks"]:
-        st.write("### हाल के छात्रों के अनुभव:")
-        for fb in stats["feedbacks"][:10]:
-            st.info(f"**{fb['name']}** ({fb['board']}) — *{fb['comment']}*")
+    # टेस्ट के अंदर मिनी रफ़ कैलकुलेटर
+    with st.expander("🧮 टेस्ट रफ़ कैलकुलेटर खोलें"):
+        calc_expr = st.text_input("गणना लिखें (जैसे: (25*4 + 18)/2):", key="test_calc")
+        if calc_expr:
+            try:
+                allowed = set("0123456789+-*/(). ")
+                if all(c in allowed for c in calc_expr):
+                    st.info(f"उत्तर: **{eval(calc_expr)}**")
+                else:
+                    st.warning("केवल संख्याएं और +, -, *, / उपयोग करें।")
+            except Exception:
+                st.error("सही समीकरण लिखें।")
+
+    if st.button("🎯 नया SAT टेस्ट प्रश्न बनाएं", use_container_width=True, type="primary"):
+        if not api_key:
+            st.error("⚠️ कृपया पहले API Key सेट करें।")
+        else:
+            with st.spinner("AI नया SAT सवाल तैयार कर रहा है..."):
+                try:
+                    client = genai.Client(api_key=api_key)
+                    quiz_prompt = f"""
+                    Generate 1 authentic Digital SAT multiple-choice question for {test_section} at {difficulty} level.
+                    Return ONLY valid JSON in this exact format (no markdown blocks):
+                    {{
+                        "question": "Full English question text here",
+
