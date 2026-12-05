@@ -1,4 +1,5 @@
 import streamlit as st
+import streamlit.components.v1 as components
 from google import genai
 from PIL import Image
 from gtts import gTTS
@@ -15,20 +16,67 @@ st.set_page_config(
     layout="centered"
 )
 
+# कस्टम CSS (साफ़ और मोबाइल-फ्रेंडली डिज़ाइन)
 st.markdown("""
     <style>
-    .main-title {
-        font-size: 26px;
+    .header-brand {
+        text-align: center;
+        margin-bottom: 12px;
+    }
+    .header-brand h1 {
+        font-size: 24px;
         font-weight: 800;
         color: #1E3A8A;
-        text-align: center;
-        margin-bottom: 5px;
+        margin: 0;
     }
-    .sub-title {
+    .header-brand p {
+        font-size: 12px;
+        color: #6B7280;
+        margin: 2px 0 0 0;
+    }
+    .prep-card {
+        border-radius: 14px;
+        overflow: hidden;
+        border: 1px solid #E5E7EB;
+        box-shadow: 0 4px 12px rgba(0,0,0,0.06);
+        background-color: #FFFFFF;
+        margin-top: 12px;
+        margin-bottom: 10px;
+    }
+    .prep-banner {
+        background-color: #1D63B8;
+        color: #FFFFFF;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.8px;
+        padding: 8px 16px;
+        text-transform: uppercase;
+    }
+    .prep-body {
+        padding: 16px;
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        border-bottom: 1px solid #F3F4F6;
+    }
+    .prep-icon {
+        background-color: #EFF6FF;
+        color: #1D63B8;
+        font-size: 24px;
+        padding: 10px 12px;
+        border-radius: 10px;
+        border: 1px solid #BFDBFE;
+    }
+    .prep-title {
+        font-size: 17px;
+        font-weight: 700;
+        color: #1D63B8;
+        margin: 0;
+    }
+    .prep-sub {
         font-size: 13px;
         color: #4B5563;
-        text-align: center;
-        margin-bottom: 15px;
+        margin: 2px 0 0 0;
     }
     </style>
 """, unsafe_allow_html=True)
@@ -58,61 +106,128 @@ def text_to_audio(text):
     audio_bytes.seek(0)
     return audio_bytes
 
-st.markdown('<div class="main-title">🌉 Setu-AI (सेतु-AI)</div>', unsafe_allow_html=True)
-st.markdown('<div class="sub-title">बिहार बोर्ड व हिंदी मीडियम छात्रों के लिए मुफ़्त Bilingual SAT & STEM डिकोडर<br><i>Built on a 5-inch smartphone by Sonu Kumar (Patna, Bihar)</i></div>', unsafe_allow_html=True)
-
-col1, col2, col3 = st.columns(3)
-with col1:
-    st.metric(label="👨‍🎓 छात्र", value=f"{stats['students_helped']}+")
-with col2:
-    st.metric(label="🧠 प्रश्न हल", value=f"{stats['questions_solved']}+")
-with col3:
-    st.metric(label="📝 मॉक टेस्ट", value=f"{stats.get('tests_taken', 12)}+")
-
-st.divider()
-
+# API Key
 try:
     api_key = st.secrets.get("GEMINI_API_KEY", "")
 except Exception:
     api_key = ""
 
 if not api_key:
-    with st.expander("🔑 अपनी मुफ़्त Gemini API Key डालें (एक बार)"):
-        api_key = st.text_input("Google AI Studio से मिली API Key यहाँ पेस्ट करें:", type="password")
+    with st.expander("🔑 अपनी मुफ़्त Gemini API Key डालें"):
+        api_key = st.text_input("API Key यहाँ पेस्ट करें:", type="password")
 
-tab1, tab2, tab3, tab4, tab5 = st.tabs([
-    "🔍 सवाल डिकोड",
-    "📝 लाइव SAT टेस्ट",
-    "🧮 कैलकुलेटर & Desmos",
-    "📚 ज़रूरी शब्द",
-    "💬 फीडबैक"
-])
+if "active_view" not in st.session_state:
+    st.session_state["active_view"] = "home"
+if "input_tool" not in st.session_state:
+    st.session_state["input_tool"] = "text"
 
-# TAB 1: सवाल डिकोड
-with tab1:
-    st.subheader("सवाल पूछें (फोटो, बोलकर या टाइप करके)")
-    subject = st.selectbox(
-        "विषय चुनें:",
-        ["SAT Reading & Writing (English)", "SAT Math (Desmos & Algebra)", "Grammar & Student Notes"]
-    )
+# ब्रांड हेडर
+st.markdown("""
+    <div class="header-brand">
+        <h1>🌉 Setu-AI</h1>
+        <p>Bihar Board & Hindi-Medium Bilingual SAT Bridge</p>
+    </div>
+""", unsafe_allow_html=True)
 
-    input_mode = st.radio(
-        "तरीका चुनें:",
-        ["📸 फोटो / स्क्रीनशॉट", "🎙️ बोलकर पूछें (Voice)", "✍️ टेक्स्ट / सैंपल"],
-        horizontal=True
+# =========================================================
+# HOME VIEW (मुख्य इंटरफ़ेस)
+# =========================================================
+if st.session_state["active_view"] == "home":
+
+    with st.container(border=True):
+        c_search, c_mic, c_cam = st.columns([6, 1.3, 1.3])
+        with c_search:
+            quick_q = st.text_input(
+                "Ask a question",
+                placeholder="🔍 Ask a question...",
+                label_visibility="collapsed",
+                key="home_search_input"
+            )
+        with c_mic:
+            if st.button("🎙️", help="बोलकर पूछें", use_container_width=True):
+                st.session_state["input_tool"] = "voice"
+                st.session_state["active_view"] = "solver"
+                st.rerun()
+        with c_cam:
+            if st.button("📸", help="फोटो अपलोड करें", use_container_width=True):
+                st.session_state["input_tool"] = "photo"
+                st.session_state["active_view"] = "solver"
+                st.rerun()
+
+        if quick_q:
+            st.session_state["prefill_q"] = quick_q
+            st.session_state["input_tool"] = "text"
+            st.session_state["active_view"] = "solver"
+            st.rerun()
+
+    st.markdown("""
+        <div class="prep-card">
+            <div class="prep-banner">TEST PREPARATION</div>
+            <div class="prep-body">
+                <div class="prep-icon">☑️</div>
+                <div>
+                    <p class="prep-title">Digital SAT Practice</p>
+                    <p class="prep-sub">Topic-wise mastery & full-length mock tests</p>
+                </div>
+            </div>
+        </div>
+    """, unsafe_allow_html=True)
+
+    c_left, c_right = st.columns([2, 1])
+    with c_left:
+        st.markdown("**Test Practice** *(टॉपिक-वाइज़ और फुल-लेंथ टेस्ट)*")
+    with c_right:
+        if st.button("Start", type="primary", use_container_width=True):
+            st.session_state["active_view"] = "test"
+            st.rerun()
+
+    st.divider()
+
+    col_a, col_b, col_c = st.columns(3)
+    with col_a:
+        if st.button("🧮 Desmos Guide", use_container_width=True):
+            st.session_state["active_view"] = "calc"
+            st.rerun()
+    with col_b:
+        if st.button("📚 50 SAT Vocab", use_container_width=True):
+            st.session_state["active_view"] = "vocab"
+            st.rerun()
+    with col_c:
+        if st.button("💬 फीडबैक", use_container_width=True):
+            st.session_state["active_view"] = "feedback"
+            st.rerun()
+
+    st.caption(f"📊 लाइव इम्पैक्ट: **{stats['students_helped']}+ छात्र** • **{stats['questions_solved']}+ प्रश्न हल** • **{stats.get('tests_taken', 12)}+ टेस्ट**")
+
+# =========================================================
+# VIEW 2: सवाल डिकोड (टेक्स्ट, आवाज़ और फोटो)
+# =========================================================
+elif st.session_state["active_view"] == "solver":
+    if st.button("⬅️ वापस होम पर जाएं"):
+        st.session_state["active_view"] = "home"
+        st.rerun()
+
+    st.subheader("🔍 सवाल डिकोड करें (हिंदी अर्थ व शॉर्टकट)")
+    subject = st.selectbox("विषय चुनें:", ["SAT Reading & Writing (English)", "SAT Math (Desmos & Algebra)", "Science & Data Graphs", "Grammar & Essay Synthesis"])
+
+    mode_idx = {"photo": 0, "voice": 1, "text": 2}.get(st.session_state.get("input_tool", "text"), 2)
+    mode = st.radio(
+        "तरीका:",
+        ["📸 फोटो / स्क्रीनशॉट", "🎙️ बोलकर पूछें (Voice)", "✍️ टेक्स्ट लिखें / सैंपल"],
+        index=mode_idx
     )
 
     uploaded_image = None
     question_text = ""
 
-    if "फोटो" in input_mode:
-        img_file = st.file_uploader("सवाल का फोटो या स्क्रीनशॉट अपलोड करें:", type=["jpg", "jpeg", "png"])
+    if "फोटो" in mode:
+        img_file = st.file_uploader("सवाल का फोटो या स्क्रीनशॉट चुनें:", type=["jpg", "jpeg", "png"])
         if img_file:
             uploaded_image = Image.open(img_file)
             st.image(uploaded_image, caption="अपलोड किया गया सवाल", use_container_width=True)
 
-    elif "बोलकर" in input_mode:
-        st.info("🎙️ नीचे माइक बटन दबाएं और अपना सवाल या डाउट बोलें:")
+    elif "बोलकर" in mode:
+        st.info("🎙️ नीचे माइक पर टैप करके अपना सवाल बोलें:")
         audio_input = st.audio_input("आवाज़ रिकॉर्ड करें")
         if audio_input is not None:
             recognizer = sr.Recognizer()
@@ -121,36 +236,32 @@ with tab1:
                     audio_data = recognizer.record(source)
                     recognized_text = recognizer.recognize_google(audio_data, language="en-IN")
                     st.success(f"आपने बोला: {recognized_text}")
-                    st.session_state["voice_q"] = recognized_text
+                    st.session_state["prefill_q"] = recognized_text
             except Exception:
-                st.warning("आवाज़ साफ़ समझ नहीं आई, कृपया नीचे बॉक्स में सुधार लें या दोबारा बोलें।")
-        question_text = st.text_area(
-            "रिकॉर्ड हुआ सवाल (ज़रूरत हो तो सुधारें):",
-            value=st.session_state.get("voice_q", ""),
-            height=110
-        )
+                st.warning("आवाज़ साफ़ समझ नहीं आई, नीचे बॉक्स में टाइप करें या दोबारा बोलें।")
+        question_text = st.text_area("रिकॉर्ड हुआ सवाल:", value=st.session_state.get("prefill_q", ""), height=120)
 
     else:
         c1, c2 = st.columns(2)
         if c1.button("📖 English सैंपल", use_container_width=True):
-            st.session_state["sample_q"] = "Although the researcher's initial findings were met with widespread skepticism, subsequent independent experiments ______ her hypothesis, silencing most critics.\n\nA) refuted\nB) corroborated\nC) hindered\nD) obscured"
+            st.session_state["prefill_q"] = "Although the researcher's initial findings were met with widespread skepticism, subsequent independent experiments ______ her hypothesis, silencing most critics.\n\nA) refuted\nB) corroborated\nC) hindered\nD) obscured"
         if c2.button("📐 Math सैंपल", use_container_width=True):
-            st.session_state["sample_q"] = "If 3x + 5 = 20, what is the value of 6x - 2?\n\nA) 28\nB) 30\nC) 32\nD) 38"
+            st.session_state["prefill_q"] = "If 3x + 5 = 20, what is the value of 6x - 2?\n\nA) 28\nB) 30\nC) 32\nD) 38"
 
         question_text = st.text_area(
-            "सवाल और विकल्प (A, B, C, D) यहाँ पेस्ट करें:",
-            value=st.session_state.get("sample_q", ""),
+            "सवाल और विकल्प (A, B, C, D) यहाँ लिखें:",
+            value=st.session_state.get("prefill_q", ""),
             height=140,
             placeholder="सवाल यहाँ पेस्ट करें..."
         )
 
     if st.button("🚀 15-सेकंड ट्रिक और हिंदी अर्थ निकालें", use_container_width=True, type="primary"):
         if not api_key:
-            st.error("⚠️ कृपया ऊपर 'Gemini API Key' डालें।")
+            st.error("⚠️ कृपया पहले Gemini API Key सेट करें।")
         elif uploaded_image is None and not question_text.strip():
-            st.warning("⚠️ कृपया पहले सवाल का फोटो डालें, बोलें या टेक्स्ट लिखें।")
+            st.warning("⚠️ कृपया पहले सवाल का फोटो दें, बोलें या टेक्स्ट लिखें।")
         else:
-            with st.spinner("Setu-AI सवाल का तर्क और शॉर्टकट ट्रिक निकाल रहा है..."):
+            with st.spinner("Setu-AI सवाल हल कर रहा है..."):
                 try:
                     client = genai.Client(api_key=api_key)
                     base_prompt = (
@@ -160,74 +271,3 @@ with tab1:
                         "1. ✅ **सही उत्तर (Correct Answer):** State the exact correct option clearly.\n"
                         "2. 📖 **आसान हिंदी अर्थ (Simple Hindi Meaning):** Explain what the question is actually asking in simple spoken Hindi.\n"
                         "3. ⚡ **15-सेकंड शॉर्टकट ट्रिक (15-Second Shortcut Trick):** Explain how to solve it fast without wasting time.\n"
-                        "4. ❌ **बाकी विकल्प गलत क्यों हैं (Why Others Are Wrong):** One short line per wrong option."
-                    )
-                    contents = [uploaded_image, base_prompt] if uploaded_image is not None else f"{base_prompt}\n\nQuestion:\n{question_text}"
-                    response = client.models.generate_content(
-                        model="gemini-2.5-flash",
-                        contents=contents
-                    )
-                    st.session_state["last_explanation"] = response.text
-                    stats["questions_solved"] += 1
-                    save_stats(stats)
-                except Exception as e:
-                    st.error(f"त्रुटि हुई: {e}")
-
-    if "last_explanation" in st.session_state:
-        st.success("डिकोडिंग पूरी हुई!")
-        st.markdown(st.session_state["last_explanation"])
-        if st.button("🔊 इसे हिंदी में सुनें (Audio Explanation)"):
-            with st.spinner("ऑडियो तैयार हो रहा है..."):
-                try:
-                    audio_fp = text_to_audio(st.session_state["last_explanation"])
-                    st.audio(audio_fp, format="audio/mp3")
-                except Exception as e:
-                    st.error(f"ऑडियो बनाने में समस्या हुई: {e}")
-
-# TAB 2: लाइव SAT प्रैक्टिस टेस्ट
-with tab2:
-    st.subheader("📝 मिनी SAT प्रैक्टिस टेस्ट (AI द्वारा निर्मित)")
-    st.caption("असली परीक्षा की तरह सवाल हल करें और तुरंत हिंदी में विश्लेषण पाएं।")
-
-    col_t1, col_t2 = st.columns(2)
-    with col_t1:
-        test_section = st.selectbox("टेस्ट का विषय:", ["SAT Reading & Writing", "SAT Math (Algebra & Geometry)"])
-    with col_t2:
-        difficulty = st.selectbox("कठिनाई स्तर:", ["Easy (शुरुआती)", "Medium (मध्यम)", "Hard (कठिन)"])
-
-    with st.expander("🧮 टेस्ट रफ़ कैलकुलेटर खोलें"):
-        calc_expr = st.text_input("गणना लिखें (जैसे: (25*4 + 18)/2):", key="test_calc")
-        if calc_expr:
-            try:
-                allowed = set("0123456789+-*/(). ")
-                if all(c in allowed for c in calc_expr):
-                    st.info(f"उत्तर: **{eval(calc_expr)}**")
-                else:
-                    st.warning("केवल संख्याएं और +, -, *, / उपयोग करें।")
-            except Exception:
-                st.error("सही समीकरण लिखें।")
-
-    if st.button("🎯 नया SAT टेस्ट प्रश्न बनाएं", use_container_width=True, type="primary"):
-        if not api_key:
-            st.error("⚠️ कृपया पहले API Key सेट करें।")
-        else:
-            with st.spinner("AI नया SAT सवाल तैयार कर रहा है..."):
-                try:
-                    client = genai.Client(api_key=api_key)
-                    quiz_prompt = (
-                        f"Generate 1 authentic Digital SAT multiple-choice question for {test_section} at {difficulty} level. "
-                        "Return ONLY valid JSON in this exact format without markdown blocks: "
-                        '{"question": "Full English question text here", '
-                        '"options": ["A) ...", "B) ...", "C) ...", "D) ..."], '
-                        '"correct_option": "A) ...", '
-                        '"hindi_explanation": "Detailed explanation and 15-second trick in simple Hindi for Bihar Board students."}'
-                    )
-                    res = client.models.generate_content(
-                        model="gemini-2.5-flash",
-                        contents=quiz_prompt
-                    )
-                    raw_json = res.text.strip().replace("```json", "").replace("```", "").strip()
-                    st.session_state["quiz_data"] = json.loads(raw_json)
-                    st.session_state["quiz_submitted"] = False
-                except Exception as e:
-                    st.error(f"प्रश्न बनाने में त्रुटि: {e}")
